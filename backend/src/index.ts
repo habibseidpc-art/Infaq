@@ -15,6 +15,7 @@ const app = express();
 // Allow multiple origins: local dev + Vercel production
 const allowedOrigins = [
   'http://localhost:5173',
+  'https://infaq-stu.vercel.app',
   process.env.FRONTEND_URL || '',
 ].filter(Boolean);
 
