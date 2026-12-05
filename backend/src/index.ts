@@ -11,11 +11,21 @@ import teacherRouter from './routes/teacher';
 import studentRouter from './routes/student';
 
 const app = express();
-const PORT = process.env.PORT || 4000;
 
-app.use(helmet());
+// Allow multiple origins: local dev + Vercel production
+const allowedOrigins = [
+  'http://localhost:5173',
+  process.env.FRONTEND_URL || '',
+].filter(Boolean);
+
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:5173',
+  origin: (origin, callback) => {
+    // allow requests with no origin (mobile apps, curl, etc.)
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+    callback(new Error(`CORS blocked: ${origin}`));
+  },
   credentials: true,
 }));
 app.use(express.json());
@@ -33,13 +43,35 @@ app.use('/admin', adminRouter);
 app.use('/teacher', teacherRouter);
 app.use('/student', studentRouter);
 
+// Health check
+app.get('/', (_req, res) => res.json({ status: 'ok', app: 'Infaq Jemma API' }));
+
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error(err);
   res.status(err.status || 500).json({ error: err.message || 'Internal server error' });
 });
 
-connectDB().then(() => {
-  app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
-});
+// Connect DB once and export app for Vercel serverless
+let isConnected = false;
+const ensureDB = async () => {
+  if (!isConnected) {
+    await connectDB();
+    isConnected = true;
+  }
+};
 
-export default app;
+// For local dev
+if (process.env.NODE_ENV !== 'production') {
+  const PORT = process.env.PORT || 4000;
+  ensureDB().then(() => {
+    app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+  });
+}
+
+// Wrap app to ensure DB is connected on each Vercel invocation
+const handler = async (req: any, res: any) => {
+  await ensureDB();
+  app(req, res);
+};
+
+export default handler;
